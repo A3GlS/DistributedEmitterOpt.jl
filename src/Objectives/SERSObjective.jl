@@ -13,6 +13,11 @@ over molecular region using SO(3)-averaged trace formulation.
 - `surface` — Integrate over metal-fluid interface
 - `t_shell` — Shell thickness of the `:tv_void` measure; finite and > 0, with `t_shell^2` finite and > 0
 - `ε_grad` — Gradient-norm regularisation; finite and ≥ 0, and with `surface_mode=:tv_void` > 0 with `ε_grad^2` finite and > 0
+- `legacy_field_order` — `false` (default): the physical signal, with the conjugate of the forward
+  emission field in the reciprocal-field slot of the trace formula (identity αₚ, elastic: ∫|E⋅E|²).
+  `true`: the order used before this correction, with the forward field itself in that slot
+  (identity αₚ, elastic: ∫|E|⁴); use it only to reproduce results computed before the correction.
+  Both give the same value when |tr αₚ|² = tr(αₚ αₚᴴ), e.g. a real rank-one tensor such as diag(0, 1, 0).
 """
 Base.@kwdef struct SERSObjective <: ObjectiveFunction
     # Raman tensor (3×3 complex)
@@ -38,8 +43,13 @@ Base.@kwdef struct SERSObjective <: ObjectiveFunction
     require_substrate::Bool = true
     shell_cache::Base.RefValue{Any} = Ref{Any}(nothing)
 
+    # Field order in the trace formula: false = physical (reciprocal field = conj of the forward
+    # emission field); true reproduces values computed before that correction (see SERS.jl).
+    legacy_field_order::Bool = false
+
     function SERSObjective(αₚ, use_damage_model, γ_damage, E_threshold, volume, surface,
-                           surface_mode, t_shell, ε_grad, require_substrate, shell_cache)
+                           surface_mode, t_shell, ε_grad, require_substrate, shell_cache,
+                           legacy_field_order=false)
         surface_mode in (:band, :tv_void) ||
             throw(ArgumentError("SERSObjective: surface_mode must be :band or :tv_void, got $(repr(surface_mode))"))
         # Convert first (the conversions `new` applies), so the checks see the stored Float64 values:
@@ -86,12 +96,13 @@ Base.@kwdef struct SERSObjective <: ObjectiveFunction
                                     "(Inf means no damage), got $E_threshold"))
         end
         new(αₚ, use_damage_model, γ_damage, E_threshold, volume, surface,
-            surface_mode, t_shell, ε_grad, require_substrate, shell_cache)
+            surface_mode, t_shell, ε_grad, require_substrate, shell_cache, legacy_field_order)
     end
 end
 
 # NOTE: The following functions are defined in Physics/SERS.jl and reused here:
-#   α_invariants, α_cellfields, α̂ₚ², sumabs2, damage_factor, ∂damage_∂E
+#   α_invariants, α_cellfields, α̂ₚ², sers_integrand, sers_pump_source,
+#   sers_emission_source, sumabs2, damage_factor, ∂damage_∂E
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # ObjectiveFunction interface implementation
@@ -133,8 +144,7 @@ function compute_objective(obj::SERSObjective, pde::MaxwellProblem, fields::Dict
                 1.0
             end
 
-            Ee_conj = Ee'
-            integrand = α̂ₚ² ∘ (Ee, Ee_conj, Ep_out, Ep_out, αc1, αc2)
+            integrand = sers_integrand(Ee, Ep_out, αc1, αc2, obj.legacy_field_order)
 
             if obj.volume
                 g += weight * real(sum(∫(dmg * integrand)sim_out.dΩ_raman))
@@ -197,30 +207,28 @@ function compute_adjoint_sources(obj::SERSObjective, pde::MaxwellProblem, fields
             weight = fc_in.weight * fc_out.weight
             is_elastic = key_out == key_in
             coef_p = is_elastic ? 4.0 : 2.0
-            Ee_conj = Ee'
 
             # Map to input sim for pump adjoint
             Ee_in = sim_out === sim_in ? Ee : map_field(Ee, sim_in, :U)
-            Ee_conj_in = Ee_in'
             pt_in = sim_in === sim_base ? pt : map_pt(pt, sim_in)
             αc1_in, αc2_in = α_cellfields(obj.αₚ, sim_in.Ω)
 
             if obj.volume
                 bp .+= weight * assemble_vector(sim_in.V) do v
                     ∫(
-                        coef_p * (α̂ₚ² ∘ (Ee_in, Ee_conj_in, Ep, v, αc1_in, αc2_in)) * dmg +
+                        coef_p * sers_pump_source(Ee_in, Ep, v, αc1_in, αc2_in, obj.legacy_field_order) * dmg +
                         (obj.use_damage_model ?
-                         (α̂ₚ² ∘ (Ee_in, Ee_conj_in, Ep, Ep, αc1_in, αc2_in)) * (v ⋅ ∂dmg) : 0.0)
+                         sers_integrand(Ee_in, Ep, αc1_in, αc2_in, obj.legacy_field_order) * (v ⋅ ∂dmg) : 0.0)
                     )sim_in.dΩ_raman
                 end
 
                 bp .+= weight * assemble_vector(sim_in.V) do v
                     ∫(
-                        coef_p * ((α̂ₚ² ∘ (Ee_in, Ee_conj_in, Ep, v, αc1_in, αc2_in)) -
-                                  (α̂ₚ² ∘ (Ee_in, Ee_conj_in, Ep, v, αc1_in, αc2_in)) * pt_in) * dmg +
+                        coef_p * (sers_pump_source(Ee_in, Ep, v, αc1_in, αc2_in, obj.legacy_field_order) -
+                                  sers_pump_source(Ee_in, Ep, v, αc1_in, αc2_in, obj.legacy_field_order) * pt_in) * dmg +
                         (obj.use_damage_model ?
-                         ((α̂ₚ² ∘ (Ee_in, Ee_conj_in, Ep, Ep, αc1_in, αc2_in)) -
-                          (α̂ₚ² ∘ (Ee_in, Ee_conj_in, Ep, Ep, αc1_in, αc2_in)) * pt_in) * (v ⋅ ∂dmg) : 0.0)
+                         (sers_integrand(Ee_in, Ep, αc1_in, αc2_in, obj.legacy_field_order) -
+                          sers_integrand(Ee_in, Ep, αc1_in, αc2_in, obj.legacy_field_order) * pt_in) * (v ⋅ ∂dmg) : 0.0)
                     )sim_in.dΩ_design
                 end
             end
@@ -228,11 +236,11 @@ function compute_adjoint_sources(obj::SERSObjective, pde::MaxwellProblem, fields
             if obj.surface && obj.surface_mode == :band
                 bp .+= weight * assemble_vector(sim_in.V) do v
                     ∫(
-                        coef_p * (pt_in * ((α̂ₚ² ∘ (Ee_in, Ee_conj_in, Ep, v, αc1_in, αc2_in)) -
-                                        (α̂ₚ² ∘ (Ee_in, Ee_conj_in, Ep, v, αc1_in, αc2_in)) * pt_in)) * dmg +
+                        coef_p * (pt_in * (sers_pump_source(Ee_in, Ep, v, αc1_in, αc2_in, obj.legacy_field_order) -
+                                        sers_pump_source(Ee_in, Ep, v, αc1_in, αc2_in, obj.legacy_field_order) * pt_in)) * dmg +
                         (obj.use_damage_model ?
-                         pt_in * ((α̂ₚ² ∘ (Ee_in, Ee_conj_in, Ep, Ep, αc1_in, αc2_in)) -
-                               (α̂ₚ² ∘ (Ee_in, Ee_conj_in, Ep, Ep, αc1_in, αc2_in)) * pt_in) * (v ⋅ ∂dmg) : 0.0)
+                         pt_in * (sers_integrand(Ee_in, Ep, αc1_in, αc2_in, obj.legacy_field_order) -
+                               sers_integrand(Ee_in, Ep, αc1_in, αc2_in, obj.legacy_field_order) * pt_in) * (v ⋅ ∂dmg) : 0.0)
                     )sim_in.dΩ_design
                 end
             end
@@ -241,14 +249,14 @@ function compute_adjoint_sources(obj::SERSObjective, pde::MaxwellProblem, fields
                 _, _, S_r, S_d = shell_weights(obj, pt_in, sim_in)
                 bp .+= weight * assemble_vector(sim_in.V) do v
                     ∫(
-                        coef_p * (α̂ₚ² ∘ (Ee_in, Ee_conj_in, Ep, v, αc1_in, αc2_in)) * S_r * dmg +
+                        coef_p * sers_pump_source(Ee_in, Ep, v, αc1_in, αc2_in, obj.legacy_field_order) * S_r * dmg +
                         (obj.use_damage_model ?
-                         (α̂ₚ² ∘ (Ee_in, Ee_conj_in, Ep, Ep, αc1_in, αc2_in)) * S_r * (v ⋅ ∂dmg) : 0.0)
+                         sers_integrand(Ee_in, Ep, αc1_in, αc2_in, obj.legacy_field_order) * S_r * (v ⋅ ∂dmg) : 0.0)
                     )sim_in.dΩ_raman +
                     ∫(
-                        coef_p * (α̂ₚ² ∘ (Ee_in, Ee_conj_in, Ep, v, αc1_in, αc2_in)) * S_d * dmg +
+                        coef_p * sers_pump_source(Ee_in, Ep, v, αc1_in, αc2_in, obj.legacy_field_order) * S_d * dmg +
                         (obj.use_damage_model ?
-                         (α̂ₚ² ∘ (Ee_in, Ee_conj_in, Ep, Ep, αc1_in, αc2_in)) * S_d * (v ⋅ ∂dmg) : 0.0)
+                         sers_integrand(Ee_in, Ep, αc1_in, αc2_in, obj.legacy_field_order) * S_d * (v ⋅ ∂dmg) : 0.0)
                     )sim_in.dΩ_design
                 end
             end
@@ -271,26 +279,26 @@ function compute_adjoint_sources(obj::SERSObjective, pde::MaxwellProblem, fields
 
                 if obj.volume
                     be .+= weight * assemble_vector(sim_out.V) do v
-                        ∫(2.0 * (α̂ₚ² ∘ (Ee, v, Ep_out, Ep_out, αc1_out, αc2_out)) * dmg_out)sim_out.dΩ_raman
+                        ∫(2.0 * sers_emission_source(Ee, Ep_out, v, αc1_out, αc2_out, obj.legacy_field_order) * dmg_out)sim_out.dΩ_raman
                     end
                     be .+= weight * assemble_vector(sim_out.V) do v
-                        ∫(2.0 * ((α̂ₚ² ∘ (Ee, v, Ep_out, Ep_out, αc1_out, αc2_out)) -
-                                 (α̂ₚ² ∘ (Ee, v, Ep_out, Ep_out, αc1_out, αc2_out)) * pt_out) * dmg_out)sim_out.dΩ_design
+                        ∫(2.0 * (sers_emission_source(Ee, Ep_out, v, αc1_out, αc2_out, obj.legacy_field_order) -
+                                 sers_emission_source(Ee, Ep_out, v, αc1_out, αc2_out, obj.legacy_field_order) * pt_out) * dmg_out)sim_out.dΩ_design
                     end
                 end
 
                 if obj.surface && obj.surface_mode == :band
                     be .+= weight * assemble_vector(sim_out.V) do v
-                        ∫(2.0 * (pt_out * ((α̂ₚ² ∘ (Ee, v, Ep_out, Ep_out, αc1_out, αc2_out)) -
-                                       (α̂ₚ² ∘ (Ee, v, Ep_out, Ep_out, αc1_out, αc2_out)) * pt_out)) * dmg_out)sim_out.dΩ_design
+                        ∫(2.0 * (pt_out * (sers_emission_source(Ee, Ep_out, v, αc1_out, αc2_out, obj.legacy_field_order) -
+                                       sers_emission_source(Ee, Ep_out, v, αc1_out, αc2_out, obj.legacy_field_order) * pt_out)) * dmg_out)sim_out.dΩ_design
                     end
                 end
                 if obj.surface && obj.surface_mode == :tv_void
                     _shell_check_single_sim(sim, sim_out)
                     _, _, S_r, S_d = shell_weights(obj, pt_out, sim_out)
                     be .+= weight * assemble_vector(sim_out.V) do v
-                        ∫(2.0 * (α̂ₚ² ∘ (Ee, v, Ep_out, Ep_out, αc1_out, αc2_out)) * S_r * dmg_out)sim_out.dΩ_raman +
-                        ∫(2.0 * (α̂ₚ² ∘ (Ee, v, Ep_out, Ep_out, αc1_out, αc2_out)) * S_d * dmg_out)sim_out.dΩ_design
+                        ∫(2.0 * sers_emission_source(Ee, Ep_out, v, αc1_out, αc2_out, obj.legacy_field_order) * S_r * dmg_out)sim_out.dΩ_raman +
+                        ∫(2.0 * sers_emission_source(Ee, Ep_out, v, αc1_out, αc2_out, obj.legacy_field_order) * S_d * dmg_out)sim_out.dΩ_design
                     end
                 end
             end
@@ -331,7 +339,6 @@ function explicit_sensitivity(obj::SERSObjective, pde::MaxwellProblem, fields::D
             Ee = fields[key_out]
 
             weight = fc_in.weight * fc_out.weight
-            Ee_conj = Ee'
 
             Ep_out = sim_out === sim_in ? Ep : map_field(Ep, sim_out, :U)
             dmg = if obj.use_damage_model
@@ -344,7 +351,7 @@ function explicit_sensitivity(obj::SERSObjective, pde::MaxwellProblem, fields::D
             ∇pf_out = ∇(pf_out)
             αc1_out, αc2_out = α_cellfields(obj.αₚ, sim_out.Ω)
 
-            integrand = α̂ₚ² ∘ (Ee, Ee_conj, Ep_out, Ep_out, αc1_out, αc2_out)
+            integrand = sers_integrand(Ee, Ep_out, αc1_out, αc2_out, obj.legacy_field_order)
 
             contrib = assemble_vector(sim_out.Pf) do v
                 term = 0.0
@@ -406,7 +413,6 @@ function explicit_sensitivity_pt(obj::SERSObjective, pde::MaxwellProblem, fields
             Ee = fields[key_out]
 
             weight = fc_in.weight * fc_out.weight
-            Ee_conj = Ee'
 
             Ep_out = sim_out === sim_in ? Ep : map_field(Ep, sim_out, :U)
             dmg = if obj.use_damage_model
@@ -417,7 +423,7 @@ function explicit_sensitivity_pt(obj::SERSObjective, pde::MaxwellProblem, fields
             pt_out = sim_out === sim_base ? pt : map_pt(pt, sim_out)
             αc1_out, αc2_out = α_cellfields(obj.αₚ, sim_out.Ω)
 
-            integrand = α̂ₚ² ∘ (Ee, Ee_conj, Ep_out, Ep_out, αc1_out, αc2_out)
+            integrand = sers_integrand(Ee, Ep_out, αc1_out, αc2_out, obj.legacy_field_order)
 
             contrib = assemble_vector(sim_out.Pf) do v
                 term = 0.0
@@ -479,7 +485,6 @@ function explicit_sensitivity_pt_grid!(out::Vector{Float64},
             Ee = fields[key_out]
 
             weight = fc_in.weight * fc_out.weight
-            Ee_conj = Ee'
             Ep_out = sim_out === sim_in ? Ep : map_field(Ep, sim_out, :U)
             dmg = if obj.use_damage_model
                 (u -> damage_factor(u; γ=obj.γ_damage, E_th=obj.E_threshold)) ∘ (sumabs2 ∘ Ep_out)
@@ -488,7 +493,7 @@ function explicit_sensitivity_pt_grid!(out::Vector{Float64},
             end
             pt_out = sim_out === sim_base ? pt : map_pt(pt, sim_out)
             αc1_out, αc2_out = α_cellfields(obj.αₚ, sim_out.Ω)
-            integrand = α̂ₚ² ∘ (Ee, Ee_conj, Ep_out, Ep_out, αc1_out, αc2_out)
+            integrand = sers_integrand(Ee, Ep_out, αc1_out, αc2_out, obj.legacy_field_order)
 
             term = 0.0
             if obj.volume

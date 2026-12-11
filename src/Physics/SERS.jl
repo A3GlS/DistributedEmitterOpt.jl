@@ -37,8 +37,22 @@ end
 """
     α̂ₚ²(Ee, E′e, Ep, E′p, αc1, αc2) -> scalar
 
-SO(3)-averaged SERS intensity integrand.
-For elastic scattering with identity αp, reduces to |E|^4.
+SO(3)-averaged SERS intensity integrand, written for the reciprocal (adjoint) emission
+field: `Ee` is the reciprocal field `v`, `E′e = conj(v)`, `Ep` the pump field and `E′p`
+the pump field again (it enters conjugated); `αc1 = α_par²`, `αc2 = α_perp²`.
+With `a ⋅ b = Σ aᵢbᵢ` (no conjugate),
+
+    α̂ₚ² = (αc1 - 2αc2) (E′e⋅Ep)(conj(E′p)⋅Ee) + αc2 (conj(E′p)⋅Ep)(E′e⋅Ee)
+          + αc2 (E′e⋅conj(E′p))(Ep⋅Ee).
+
+By optical reciprocity the reciprocal field is the complex conjugate of the ordinary
+forward field `E` for a plane wave incident from the collection direction, `v = conj(E)`,
+so the signal is `α̂ₚ²(conj(E), E, Ep, Ep)` (see `sers_integrand`):
+
+    (α_par² - 2α_perp²) |E⋅Ep|² + α_perp² |E|²|Ep|² + α_perp² |conj(E)⋅Ep|².
+
+For elastic scattering (`E = Ep`) with identity αp this reduces to `|E⋅E|²`, which equals
+`|E|⁴` only where the local field is linearly polarized.
 """
 function α̂ₚ²(Ee, E′e, Ep, E′p, αc1, αc2)
     return (
@@ -49,6 +63,42 @@ function α̂ₚ²(Ee, E′e, Ep, E′p, αc1, αc2)
 end
 
 Gridap.zero(::typeof(α̂ₚ²)) = 0.0
+
+# ---------------------------------------------------------------------------
+# Signal and adjoint-source integrands for a forward-solved emission field
+# ---------------------------------------------------------------------------
+#
+# `Ee` below is always the ordinary forward solution at the emission wavelength and `Ep`
+# the pump field. The physical signal puts conj(Ee) in the reciprocal-field slot of α̂ₚ².
+# `legacy_field_order = true` puts Ee itself there instead; this reproduces objective
+# values and gradients computed before this correction. The two orders give the same value
+# whenever |tr α|² = tr(α αᴴ), e.g. for a real rank-one tensor such as diag(0, 1, 0).
+#
+# The adjoint sources are ∂/∂conj(field) of the integrand, with the real test function `v`
+# in the slot that holds the conjugated field. Callers multiply by 2 (inelastic: one slot
+# holds the conjugated field) or 4 (elastic: the pump field also fills the conjugated
+# emission slot, and the two contributions are equal).
+
+"""
+    sers_integrand(Ee, Ep, αc1, αc2, legacy_field_order::Bool)
+
+Orientation-averaged Raman signal density for the forward emission field `Ee` and pump
+field `Ep`: `α̂ₚ²(conj(Ee), Ee, Ep, Ep)`, or the pre-correction `α̂ₚ²(Ee, conj(Ee), Ep, Ep)`
+when `legacy_field_order` is true.
+"""
+sers_integrand(Ee, Ep, αc1, αc2, legacy_field_order::Bool) = legacy_field_order ?
+    α̂ₚ² ∘ (Ee, Ee', Ep, Ep, αc1, αc2) :
+    α̂ₚ² ∘ (Ee', Ee, Ep, Ep, αc1, αc2)
+
+"""Pump adjoint-source integrand of `sers_integrand`: the conjugated pump slot holds the test function `v`."""
+sers_pump_source(Ee, Ep, v, αc1, αc2, legacy_field_order::Bool) = legacy_field_order ?
+    α̂ₚ² ∘ (Ee, Ee', Ep, v, αc1, αc2) :
+    α̂ₚ² ∘ (Ee', Ee, Ep, v, αc1, αc2)
+
+"""Emission adjoint-source integrand of `sers_integrand`: the slot that holds conj(Ee) takes the test function `v`."""
+sers_emission_source(Ee, Ep, v, αc1, αc2, legacy_field_order::Bool) = legacy_field_order ?
+    α̂ₚ² ∘ (Ee, v, Ep, Ep, αc1, αc2) :
+    α̂ₚ² ∘ (v, Ee, Ep, Ep, αc1, αc2)
 
 # ---------------------------------------------------------------------------
 # |E|² helper

@@ -3,7 +3,9 @@
 # Optical reciprocity (e.g. E. C. Le Ru and P. G. Etchegoin, arXiv:physics/0509154): a molecule
 # with induced dipole p = α Ep radiates into a collection channel the amplitude E ⋅ p (no complex
 # conjugate), where E is the ordinary forward field of a plane wave incident from that channel.
-# The reciprocal (adjoint) field v = M⁻ᴴ o of the complex-symmetric Maxwell operator is conj(E).
+# The reciprocal field v = M⁻ᴴ o of the complex-symmetric Maxwell operator (collection functional
+# oᴴx, matching incident excitation b = conj(o)) is conj(E); it is this channel field, not the
+# optimization adjoint of the objective.
 # The orientation average of |E ⋅ (R α Rᵀ) Ep|² over rotations R is
 #
 #     (α_par² - 2α_perp²) |E⋅Ep|² + α_perp² |E|²|Ep|² + α_perp² |conj(E)⋅Ep|²,

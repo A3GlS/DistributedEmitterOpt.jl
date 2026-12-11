@@ -156,7 +156,7 @@ end
 # Visualization helpers
 # ============================================================================
 
-# Helper for E^4 objective visualization
+# Helper for plotting the |E|^4 field-intensity diagnostic
 sumabs4_uh2(uh²) = uh² * uh²
 
 """

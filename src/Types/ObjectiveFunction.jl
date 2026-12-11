@@ -6,7 +6,8 @@ compute the objective value and gradients from field solutions.
 
 ## Required interface
 - `compute_objective(obj, pde, fields, pt, sim)` — Objective value g
-- `compute_adjoint_sources(obj, pde, fields, pt, sim)` — ∂g/∂E for each field
+- `compute_adjoint_sources(obj, pde, fields, pt, sim)` — `B_E = 2 ∂g/∂conj(E)` for each field,
+  defined by `δg = Re(B_Eᴴ δE)`; the adjoint solve is `Mᴴ λ = B_E`
 - `explicit_sensitivity(obj, pde, fields, pf, pt, sim, control)` — Explicit ∂g/∂pf
 
 Fields is a Dict{CacheKey, CellField} mapping (λ, θ, pol) → E.

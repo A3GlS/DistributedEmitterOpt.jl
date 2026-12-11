@@ -317,7 +317,7 @@ end
 """First-order ABC reflection for a TE order at angle θ (prediction for the Ey part)."""
 abc_te_reflection(θ) = abs((cosd(θ) - 1) / (cosd(θ) + 1))
 
-"""∫ |E|⁴ over the Raman (target) region: a pump = emission SERS proxy."""
+"""∫ |E|⁴ over the Raman (target) region: a field-intensity convergence proxy (not the SERS objective)."""
 raman_metric(E, sim) = sum(∫(((x -> x^2) ∘ real(E ⋅ conj(E))))sim.dΩ_raman)
 
 function print_orders(rows; label="")

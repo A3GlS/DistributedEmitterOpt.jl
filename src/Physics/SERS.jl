@@ -46,8 +46,11 @@ With `a ⋅ b = Σ aᵢbᵢ` (no conjugate),
           + αc2 (E′e⋅conj(E′p))(Ep⋅Ee).
 
 By optical reciprocity the reciprocal field is the complex conjugate of the ordinary
-forward field `E` for a plane wave incident from the collection direction, `v = conj(E)`,
-so the signal is `α̂ₚ²(conj(E), E, Ep, Ep)` (see `sers_integrand`):
+forward field `E` for a plane wave incident from the collection direction: for a reciprocal
+medium (`M = Mᵀ`), a collection functional `oᴴx` and the matching incident excitation
+`b = conj(o)`, `v = M⁻ᴴ o = conj(M⁻¹ b) = conj(E)`. (`v` is this channel field, not the
+optimization adjoint of the objective.) So the signal is `α̂ₚ²(conj(E), E, Ep, Ep)` (see
+`sers_integrand`):
 
     (α_par² - 2α_perp²) |E⋅Ep|² + α_perp² |E|²|Ep|² + α_perp² |conj(E)⋅Ep|².
 
@@ -74,7 +77,8 @@ Gridap.zero(::typeof(α̂ₚ²)) = 0.0
 # values and gradients computed before this correction. The two orders give the same value
 # whenever |tr α|² = tr(α αᴴ), e.g. for a real rank-one tensor such as diag(0, 1, 0).
 #
-# The adjoint sources are ∂/∂conj(field) of the integrand, with the real test function `v`
+# The objective's adjoint sources are B_E = 2 ∂g/∂conj(E), defined by δg = Re(B_Eᴴ δE).
+# The source helpers give ∂f/∂conj(field) of the integrand, with the real test function `v`
 # in the slot that holds the conjugated field. Callers multiply by 2 (inelastic: one slot
 # holds the conjugated field) or 4 (elastic: the pump field also fills the conjugated
 # emission slot, and the two contributions are equal).
@@ -126,7 +130,8 @@ function damage_factor(E²::Real; γ::Float64, E_th::Float64)
     return (isnan(val) || isinf(val)) ? 1.0 : val
 end
 
-"""Derivative of damage_factor with respect to E."""
+"""`2 ∂d/∂conj(E)` of the damage factor `d(|E|²)`: the factor 2 of the source convention
+`B_E = 2 ∂g/∂conj(E)` is included, so callers add it once, without a further factor."""
 function ∂damage_∂E(E::VectorValue; γ::Float64, E_th::Float64)
     if E_th == Inf || !isfinite(γ)
         return E * 0.0

@@ -165,7 +165,8 @@ end
 """
     compute_adjoint_sources(obj::SERSObjective, pde, fields, pt, sim) → Dict{CacheKey, Vector}
 
-Compute adjoint RHS vectors ∂g/∂E for each field.
+Compute the adjoint right-hand sides `B_E = 2 ∂g/∂conj(E)` for each field, defined by
+`δg = Re(B_Eᴴ δE)` (the adjoint solve is `Mᴴ λ = B_E`).
 Sums contributions over all input/output combinations with weights.
 """
 function compute_adjoint_sources(obj::SERSObjective, pde::MaxwellProblem, fields::Dict, pt, sim)

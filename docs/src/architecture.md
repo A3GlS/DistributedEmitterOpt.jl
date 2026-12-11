@@ -33,7 +33,7 @@ Abstract type. Implementations must provide three methods:
 
 ```julia
 compute_objective(obj, pde, fields, pt, sim)          # g(E)
-compute_adjoint_sources(obj, pde, fields, pt, sim)    # dg/dE
+compute_adjoint_sources(obj, pde, fields, pt, sim)    # B_E = 2 ∂g/∂conj(E), δg = Re(B_Eᴴ δE)
 explicit_sensitivity(obj, pde, fields, pf, pt, sim, control)  # dg/dpf
 ```
 
@@ -95,7 +95,7 @@ dg/dp (gradient)
 |----------|--------------|
 | `solve_forward!(pde, pt, sim, pool)` | Solve Maxwell for all FieldConfigs |
 | `solve_adjoint!(pde, sources, sim, pool)` | Reuse LU factors for the adjoint |
-| `pde_sensitivity(...)` | Material derivative lambda^T dA/dp E |
+| `pde_sensitivity(...)` | Material derivative -Re[λᴴ (∂M/∂p) E], with Mᴴ λ = B_E |
 | `objective_and_gradient!(grad, p, prob)` | Main entry point |
 | `optimize!(prob)` | NLopt with beta-continuation |
 

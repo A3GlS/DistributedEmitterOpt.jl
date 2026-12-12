@@ -213,7 +213,7 @@ function shell_explicit_density(obj, pde::MaxwellProblem, fields::Dict, pt, sim)
                 1.0
             end
             αc1, αc2 = α_cellfields(obj.αₚ, sim_out.Ω)
-            I_re = real(α̂ₚ² ∘ (Ee, Ee', Ep_out, Ep_out, αc1, αc2))
+            I_re = real(sers_integrand(Ee, Ep_out, αc1, αc2, obj.legacy_field_order))
 
             d = (-2.0 * weight) * dmg * I_re * n
             direct = direct === nothing ? d : direct + d
@@ -261,7 +261,7 @@ function shell_explicit_terms(obj, pde::MaxwellProblem, fields::Dict, pt, sim)
                 1.0
             end
             αc1, αc2 = α_cellfields(obj.αₚ, sim_out.Ω)
-            I_re = real(α̂ₚ² ∘ (Ee, Ee', Ep_out, Ep_out, αc1, αc2))
+            I_re = real(sers_integrand(Ee, Ep_out, αc1, αc2, obj.legacy_field_order))
 
             d = (-2.0 * weight) * dmg * I_re * n
             push!(terms,d)

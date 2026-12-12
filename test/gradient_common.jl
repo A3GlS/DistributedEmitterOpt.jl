@@ -87,7 +87,9 @@ function build_test_problem(;
     ε_grad::Float64=1e-6,
     use_sidewall::Bool=false,      # linear sidewall on the 2D-DOF extrusion
     sidewall_slope::Float64=0.0,   # cot(θ); >0 tapers inward going up
-    sidewall_z0::Float64=0.0
+    sidewall_z0::Float64=0.0,
+    αₚ::Union{Nothing,Matrix{ComplexF64}}=nothing,  # overrides `isotropic` when given
+    legacy_field_order::Bool=false                   # SERSObjective field order (see SERS.jl)
 )
     # Geometry: match debug_foundry_2d for foundry mode, sandbox mesh otherwise
     geo = if foundry_mode
@@ -122,7 +124,7 @@ function build_test_problem(;
         return (α + transpose(α)) / 2
     end
 
-    αₚ = isotropic ? Matrix{ComplexF64}(I, 3, 3) : anisotropic_tensor()
+    αₚ = αₚ !== nothing ? αₚ : isotropic ? Matrix{ComplexF64}(I, 3, 3) : anisotropic_tensor()
 
     objective = SERSObjective(
         αₚ=αₚ,
@@ -133,7 +135,8 @@ function build_test_problem(;
         E_threshold=E_threshold,
         surface_mode=surface_mode,
         t_shell=t_shell,
-        ε_grad=ε_grad
+        ε_grad=ε_grad,
+        legacy_field_order=legacy_field_order
     )
 
     # The objective is built first (it validates its settings), so a refusal leaves no mesh file behind.

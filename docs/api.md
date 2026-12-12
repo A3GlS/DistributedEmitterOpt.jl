@@ -36,9 +36,12 @@ at each wavelength; θ = 0 keeps the legacy normal-incidence configs.
 
 ```julia
 SERSObjective(; αₚ=I(3), volume=true, surface=false,
-               use_damage_model=false, γ_damage=1.0, E_threshold=Inf)
+               use_damage_model=false, γ_damage=1.0, E_threshold=Inf,
+               legacy_field_order=false)
 ```
-SERS enhancement objective using the SO(3)-averaged trace formula.
+SERS enhancement objective using the SO(3)-averaged trace formula. By reciprocity the emission
+field enters conjugated (isotropic molecule, elastic: ∫|E⋅E|²). `legacy_field_order=true`
+reproduces values computed before that correction (isotropic, elastic: ∫|E|⁴).
 
 ```julia
 OptimizationProblem(sim, solver; λ, λ_emission=nothing, kwargs...)

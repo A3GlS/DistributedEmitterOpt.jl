@@ -216,7 +216,7 @@ end
 """
     pde_sensitivity(pde, fields, adjoints, pf, pt, sim, control; space=sim.Pf)
 
-Compute dg/dpf from the PDE term (lambda^T dA/dp E), summed over all field configs.
+Compute dg/dpf from the PDE term -Re[λᴴ (∂M/∂pf) E] (λ solves Mᴴ λ = B_E), summed over all field configs.
 """
 function pde_sensitivity(pde::MaxwellProblem,
     fields::AbstractDict{<:CacheKey,<:CellField},
@@ -249,7 +249,7 @@ end
 """
     pde_sensitivity_pt(pde, fields, adjoints, pt, sim; space=sim.Pf)
 
-Compute dg/dpt from the PDE term (lambda^T dA/dpt E), summed over all configs.
+Compute dg/dpt from the PDE term -Re[λᴴ (∂M/∂pt) E] (λ solves Mᴴ λ = B_E), summed over all configs.
 Used by legacy foundry smoothing mode where SSP lives on the 2D grid.
 """
 function pde_sensitivity_pt(pde::MaxwellProblem,

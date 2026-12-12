@@ -75,6 +75,8 @@ using Test
                          ("Checkpoint Tolerance Tests", "raw_tolerance_checkpoint_tests.jl"),
                          ("Checkpoint State Tests", "checkpoint_state_tests.jl"),
                          ("Mixed Output Gradient Tests", "mixed_output_gradient_tests.jl"),
+                         ("SERS Reciprocity Tests", "sers_reciprocity_tests.jl"),
+                         ("SERS Reciprocity Gradient Tests", "sers_reciprocity_gradient_tests.jl"),
                          ("Export Fields Tests", "export_fields_tests.jl"))
         @testset "$name" begin
             sandbox = Module(gensym(:Tests))
